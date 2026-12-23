@@ -1,21 +1,22 @@
 # Deep Passage
 
-A first-person cave-diving game for NES emulators. The renderer is inspired by the pre-rendered-tile approach used by BX3D: cave views are generated offline, then the NES streams tile IDs and uses a shared dithered CHR tile library to display them.
+A first-person cave-diving game for NES emulators. The renderer uses a BX3D-inspired prerendered-tile pipeline: the cave views are generated offline, then the NES streams tile IDs and uses a shared dithered CHR tile library to display them.
 
-## Game length and frame rate
+## Game length and image data
 
-- **10 separate routes**
-- **2 minutes per route** at the target 10 gameplay updates per second
-- **1,200 frames per route**
-- **Two directional image streams per route** (forward and backward)
+- **10 routes**, each containing 1,200 forward frames and 1,200 reverse-facing frames
 - **24,000 prerendered views total**
-- **10 FPS:** one new prerendered view is decoded and uploaded every six NTSC vblanks
+- Each view is a complete **32 x 30 tilemap (960 bytes uncompressed)**
+- **23,040,000 bytes** of uncompressed tilemap image data, stored losslessly as keyframes plus delta patches
+- 10 gameplay updates per second; one view is decoded and uploaded every six NTSC vblanks
 
-Completing all ten routes takes 20 minutes of movement time. Branch stops pause the route until the player chooses a route.
+The archive is not a handful of sample images or a runtime-generated approximation. The build walks and decodes every record, checks all 800 keyframe directory entries, confirms every keyframe covers all 960 tiles, and verifies that the exact archive bytes are embedded in the final ROM.
+
+The delta encoding is lossless: every patch replaces literal tile IDs at explicit tilemap offsets. A complete keyframe is stored every 30 frames, so playback and reverse-direction seeking do not depend on decoding from the beginning of a route.
 
 ## BX3D-style image pipeline
 
-The offline prerenderer creates the full set of views before the game starts. Each view is a 32x30 NES tile map. The cave model uses layered, irregular tunnel bends and rolling cross-sections, strata, calcite seams, gravel, deep-water/silt, and diver torch falloff. Each route has a seeded sequence of roughly a dozen side forks; spacing varies from very close together to widely separated, and each side passage remains visible for a short randomized span.
+The offline prerenderer creates every view before the game starts. The cave model uses irregular tunnel bends, rolling cross-sections, strata, calcite seams, gravel, deep-water/silt, and diver torch falloff. Routes use seeded side passages with irregular spacing and short/long appearances.
 
 The CHR generator creates a 4 KiB CHR-RAM tile set:
 
@@ -24,51 +25,33 @@ The CHR generator creates a 4 KiB CHR-RAM tile set:
 - 14 texture variants per material/shade combination
 - 32 reserved HUD tiles
 
-The 224 material tiles use ordered dithering inside their 8x8 2bpp patterns. Attribute bytes select one of four material palettes for each 2x2-tile quadrant. The game does not ray-cast or draw cave geometry at runtime.
+The 224 material tiles use ordered dithering inside their 8x8 2bpp patterns. Attribute bytes select one of four material palettes per 2x2-tile quadrant. The game does not ray-cast or generate cave geometry at runtime.
 
-The view archive uses delta patches between adjacent frames and a complete keyframe every 30 frames. This keeps the 24,000-view archive small while allowing a quick seek when the diver turns around.
+## Cartridge layout
 
-## Emulator cartridge layout
+The ROM uses **NES 2.0 mapper 2 (UxROM), submapper 1**, with bus conflicts disabled. The archive occupies switchable 16 KiB PRG banks; executable code and vectors occupy the fixed final bank. The NES 2.0 header explicitly identifies the mapper variant, PRG RAM, and CHR RAM.
 
-The build packs the archive into switchable 16 KiB PRG banks and places the game code in the fixed final bank. It uses **mapper 2 (UxROM)** and CHR RAM. The generated image is intended for an NES emulator; this large banked cartridge is not intended as a standard small NROM cartridge or as a verified physical-cartridge build.
-
-The archive is around 1.7 MiB in the current generator benchmark, so the finished ROM is larger than a normal NROM game but remains within the mapper-2 bank limit.
+The final ROM size is determined by the generated archive size. For example, an archive around 2.5 MB produces a ROM around 2.55 MB. This is smaller than the 23.04 MB raw tilemap set because the image data is losslessly delta-compressed; it still contains all 24,000 views.
 
 ## Build
 
-Requirements:
-
-- Python 3.8 or newer
-- cc65 / cl65
-- GNU Make
-
-Run:
+Requirements: Python 3.8+, cc65/cl65, and GNU Make.
 
 ~~~sh
 make
 ~~~
 
-The build:
-1. Generates all 24,000 paired directional views and the DPV2 archive.
-2. Generates the 256-tile, 4 KiB CHR tile library.
-3. Compiles the fixed-bank game code using cfg/nes_uxrom.cfg.
-4. Packs the archive into the switchable UxROM banks to create deep-passage.nes.
+The build generates the complete DPV2 archive and CHR tile library, compiles the fixed-bank program, validates all 24,000 archive records, and packs the archive into `deep-passage.nes`.
 
-The generator uses only the Python standard library. In a benchmark run, it generated the complete archive in about 57 seconds, comfortably below the ten-minute limit. Actual time and archive size vary by computer.
+GitHub Actions builds the ROM and uploads it as the `deep-passage-nes` artifact. It also uploads the archive and manifest as build diagnostics.
 
 ## Controls
 
-- **D-pad left/right:** at a branch, choose one of the ten routes
-- **A:** enter the selected route; at the end of a route, start the next route
+- **D-pad left/right:** choose a route at a branch
+- **A:** enter the selected route; at the end, start the next route
 - **B:** turn around 180 degrees and continue in the opposite direction
 - **Start:** restart at route 1
 
-Many branches appear at irregular intervals throughout each route. Some forks are close together and some side passages are only briefly visible. At a fork, use left/right to choose a route and A to continue; leaving the current route selected continues straight.
+## Verification notes
 
-## Runtime details and verification status
-
-The game reads DPV2 records directly from the mapper-2 bank window, applies each delta patch to a 960-byte tile map, builds the NES attribute table, and uploads the view. Direction changes seek to the nearest 30-frame keyframe and decode forward to the requested position.
-
-The offline generator and archive decoder have been exercised: sampled keyframes and delta frames from both directions decode back to the exact generated tile maps. The complete archive benchmark produced 24,000 views in about 57 seconds.
-
-**The GitHub Actions workflow compiles the ROM and validates its iNES header and output size. Emulator playback still needs a manual test.** The custom UxROM linker layout, startup code, and mapper-2 bank switching still need a real make build and emulator test. The visual is a carefully textured NES tile-rendered cave, not a full-colour photograph or a polygon renderer.
+The archive validation proves that every generated view is present, every keyframe pointer is valid, every delta record stays within its tilemap, and the archive bytes in the ROM match the generated source archive. A successful build does not by itself prove correct visual output in an emulator; emulator startup and playback still require visual testing.
