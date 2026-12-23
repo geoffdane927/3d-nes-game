@@ -44,7 +44,7 @@ jobs:
 
           rom = Path("deep-passage.nes").read_bytes()
           archive = Path("assets/cave_views.bin").read_bytes()
-          assert rom[:4] == b"NES\\x1a", "missing NES signature"
+          assert rom[:4] == b"NES\x1a", "missing NES signature"
           assert rom[7] & 0x0C == 0x08, "expected NES 2.0 header"
           mapper = (rom[6] >> 4) | (rom[7] & 0xF0)
           submapper = rom[8] >> 4
