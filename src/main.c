@@ -27,7 +27,6 @@
 static uint8_t screen[VIEW_BYTES];
 static uint8_t pad, old_pad, frame_tick;
 static uint8_t route, choice, facing_back, moving = 1, junction;
-static uint8_t branch_mask;
 static uint16_t route_frame, stream_frame;
 static uint32_t archive_pos;
 static uint8_t archive_bank = 0xff;
@@ -58,6 +57,18 @@ static uint8_t read_pad(void) {
     if (JOY1 & 1) v |= 0x80;
   }
   return v;
+}
+static uint8_t is_fork_frame(uint8_t selected_route, uint16_t target) {
+  uint32_t state = 0x9E3779B9UL ^ ((uint32_t)selected_route * 0x85EBCA6BUL);
+  uint16_t position = 24;
+  while (position < FRAMES - 18) {
+    state = state * 1664525UL + 1013904223UL;
+    position = (uint16_t)(position + 26u + (uint16_t)(state % 112u));
+    if (position >= FRAMES - 18) break;
+    if (position == target) return 1;
+    if (position > target) return 0;
+  }
+  return 0;
 }
 static void archive_seek(uint32_t offset) {
   archive_pos = offset;
@@ -188,7 +199,6 @@ static void reset_game(void) {
   facing_back = 0;
   moving = 1;
   junction = 0;
-  branch_mask = 0;
   load_stream_frame(route, facing_back, 0);
 }
 static void next_route(void) {
@@ -197,7 +207,6 @@ static void next_route(void) {
   route_frame = 0;
   stream_frame = 0;
   facing_back = 0;
-  branch_mask = 0;
   moving = 1;
   junction = 0;
   load_stream_frame(route, 0, 0);
@@ -231,14 +240,10 @@ static void update(void) {
       else ++route_frame;
       ++stream_frame;
       decode_record();
-      if (!facing_back && (route_frame == 400 || route_frame == 800)) {
-        uint8_t bit = route_frame == 400 ? 1 : 2;
-        if (!(branch_mask & bit)) {
-          branch_mask |= bit;
-          junction = 1;
-          moving = 0;
-          choice = route;
-        }
+      if (!facing_back && is_fork_frame(route, route_frame)) {
+        junction = 1;
+        moving = 0;
+        choice = route;
       }
     }
   } else if (pressed & A) {
