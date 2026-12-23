@@ -1,25 +1,31 @@
+PYTHON ?= python
 CL65 ?= cl65
-PYTHON ?= python3
+
 TARGET = deep-passage.nes
+BASE_ROM = build/deep-passage-base.nes
 CHR_HEADER = src/cave_chr.h
 VIEW_DATA = assets/cave_views.bin
 VIEW_MANIFEST = assets/cave_views.json
-CAVE_PLACES ?= 64
 
 .PHONY: all clean prerender
-all: prerender $(TARGET)
+all: $(TARGET)
+
+# The generator writes both the binary archive and its human-readable manifest.
+prerender:
+	$(PYTHON) tools/prerender_cave.py --routes 10 --frames 1200 --out $(VIEW_DATA) --manifest $(VIEW_MANIFEST)
+
+$(VIEW_DATA): prerender
 
 $(CHR_HEADER): tools/gen_chr.py
 	$(PYTHON) tools/gen_chr.py $(CHR_HEADER)
 
-prerender: $(VIEW_DATA) $(VIEW_MANIFEST)
+$(BASE_ROM): src/main.c $(CHR_HEADER) cfg/nes_uxrom.cfg
+	$(PYTHON) -c "from pathlib import Path; Path('build').mkdir(exist_ok=True)"
+	$(CL65) -t nes -C cfg/nes_uxrom.cfg -Oirs -o $@ src/main.c
 
-$(VIEW_DATA) $(VIEW_MANIFEST): tools/prerender_cave.py
-	$(PYTHON) tools/prerender_cave.py --places $(CAVE_PLACES) --out $(VIEW_DATA) --manifest $(VIEW_MANIFEST)
-
-$(TARGET): src/main.c $(CHR_HEADER)
-	$(CL65) -t nes -Oirs -o $@ src/main.c
-	@echo "Built $(TARGET)"
+$(TARGET): $(BASE_ROM) $(VIEW_DATA) tools/pack_uxrom.py
+	$(PYTHON) tools/pack_uxrom.py --base $(BASE_ROM) --archive $(VIEW_DATA) --out $(TARGET)
+	@echo "Built emulator ROM: $(TARGET)"
 
 clean:
-	rm -f $(TARGET) $(CHR_HEADER) $(VIEW_DATA) $(VIEW_MANIFEST) *.o
+	$(PYTHON) -c "from pathlib import Path; [Path(p).unlink(missing_ok=True) for p in ['$(TARGET)', '$(BASE_ROM)', '$(CHR_HEADER)', '$(VIEW_DATA)', '$(VIEW_MANIFEST)']]"
