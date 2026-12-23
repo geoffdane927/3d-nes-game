@@ -174,7 +174,7 @@ static void upload_view(void) {
   }
   addr(0x3f00);
   for (i = 0; i < 32; ++i) PPU_DATA = palette[i];
-  PPU_MASK = 0x1e;
+  PPU_MASK = 0x0a;
 }
 static void refresh(void) {
   draw_hud();
