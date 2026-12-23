@@ -53,6 +53,15 @@ def render(route: int, frame: int, backwards: bool) -> bytes:
                 haze = max(0.0, 1.0 - depth / 17.0)
                 shade = int(0.12 + haze * 1.25 + (grain & 3) * .12)
                 material = 0
+                # Silhouetted ceiling teeth and floor rubble break the tube
+                # outline and give the diver recognizable cave landmarks.
+                tooth = (x + route * 3 + pos // 60) % 13
+                if y < 8 and tooth == 0 and y < 2 + ((x + route) % 4):
+                    material = 2
+                    shade = 2
+                elif y > 20 and (x + route * 5 + pos // 75) % 15 == 0 and y > 26 - ((x * 3 + route) % 5):
+                    material = 3
+                    shade = 1
             else:
                 depth = max(0.7, 1.25 / max(0.10, radial - wall_r + .08))
                 grain = h32(x * 3, y * 2, seed)
