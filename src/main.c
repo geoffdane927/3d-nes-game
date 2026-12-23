@@ -129,6 +129,8 @@ static uint8_t tile_palette(uint8_t tile) {
   return 3;
 }
 static uint8_t quadrant_palette(uint8_t x, uint8_t y) {
+  /* Attribute rows 30-31 are outside the visible 30-row nametable. */
+  if (y > 28) y = 28;
   uint8_t a = tile_palette(screen[(uint16_t)y * W + x]);
   uint8_t b = tile_palette(screen[(uint16_t)y * W + x + 1]);
   uint8_t c = tile_palette(screen[(uint16_t)(y + 1) * W + x]);
