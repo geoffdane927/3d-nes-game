@@ -147,7 +147,7 @@ static void draw_hud(void) {
   uint8_t number = (uint8_t)(route + 1);
   screen[W + 1] = number >= 10 ? 225 : 234;
   screen[W + 2] = (uint8_t)(224 + (number % 10));
-  screen[W + 29] = junction ? 236 : 234;
+  screen[W + 29] = junction ? 235 : 234;
   screen[W + 30] = junction ? (uint8_t)(224 + ((choice + 1) % 10)) : 234;
 }
 static void upload_chr(void) {
