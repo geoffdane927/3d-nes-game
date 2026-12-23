@@ -153,10 +153,8 @@ static void update_game(void) {
 }
 
 void main(void) {
-  uint8_t i;
   PPU_CTRL = 0; PPU_MASK = 0;
   wait_vblank(); wait_vblank();
-  for (i = 0; i < 32; ++i) palette[i] ;
   junction = 0; depth = 0; tick = 0;
   draw_cave(); upload_screen();
   while (1) {
@@ -164,7 +162,7 @@ void main(void) {
     last_pad = pad; pad = read_pad();
     update_game();
     if (junction) draw_junction();
-    else if (pressed_placeholder) { draw_turnaround(); }
+    else if (facing_back) { draw_turnaround(); }
     else draw_cave();
     upload_screen();
   }
