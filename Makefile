@@ -1,4 +1,4 @@
-PYTHON ?= python
+PYTHON ?= python3
 CL65 ?= cl65
 
 TARGET = deep-passage.nes
