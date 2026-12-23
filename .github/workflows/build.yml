@@ -40,7 +40,7 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           rom = Path("deep-passage.nes").read_bytes()
-          assert rom[:4] == b"NES\\x1a", "missing iNES signature"
+          assert rom[:4] == b"NES\x1a", "missing iNES signature"
           assert rom[5] == 0, "expected CHR RAM"
           mapper = (rom[6] >> 4) | (rom[7] & 0xF0)
           assert mapper == 2, f"expected mapper 2, got {mapper}"
