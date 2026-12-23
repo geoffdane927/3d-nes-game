@@ -60,6 +60,8 @@ def render(route: int, frame: int, backwards: bool) -> bytes:
     active_fork = next((fp for fp in forks if fp <= pos < fp + fork_span(route, fp)), None)
     fork_side = -1 if active_fork is not None and (h32(route, active_fork, 0x51DE) & 1) == 0 else 1
     cross_scale = 0.91 + 0.08 * math.sin(t * 8.0 + route)
+    wall_base = (0.70 + 0.045 * math.sin(t * 21.0 + route * 1.2) +
+                 0.025 * math.sin(t * 57.0 + route * 2.4))
     for y in range(H):
         sy = (14.5 - y) / 13.0
         for x in range(W):
@@ -73,8 +75,7 @@ def render(route: int, frame: int, backwards: bool) -> bytes:
             ridge = (0.045 * math.sin(angle * 7 + pos * .011 + seed) +
                      0.025 * math.sin(angle * 13 - pos * .017) +
                      0.018 * math.sin(angle * 3 + pos * .043 + route))
-            wall_r = (0.70 + 0.045 * math.sin(t * 21.0 + route * 1.2) +
-                       0.025 * math.sin(t * 57.0 + route * 2.4) + ridge)
+            wall_r = wall_base + ridge
             if radial < wall_r:
                 depth = min(15.0, 1.8 / max(0.045, wall_r - radial))
                 grain = h32(x, y, seed)
