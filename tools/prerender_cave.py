@@ -78,6 +78,10 @@ def render(route: int, frame: int, backwards: bool) -> bytes:
                 falloff = max(0.0, 1.0 - depth / 13.0)
                 shade = int(.12 + beam * falloff * 3.05 + ((grain >> 5) & 3) * .13)
             shade = max(0, min(3, shade))
+            # The two branch frames have dark side passages cut into the wall.
+            if pos in (400, 800) and 8 <= y <= 19 and (x < 6 or x > 25):
+                material = 0
+                shade = 0
             variant = (h32(x, y, seed + material) >> 8) % 14
             out[y * W + x] = material * 56 + shade * 14 + variant
     # Tiny torch sparkle/bubble detail is baked into the frame.
