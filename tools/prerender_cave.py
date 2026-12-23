@@ -9,6 +9,7 @@ is a keyframe so the runtime can seek quickly when the diver turns around.
 """
 from __future__ import annotations
 import argparse, json, math, struct, time
+from functools import lru_cache
 from pathlib import Path
 
 W, H = 32, 30
@@ -23,30 +24,57 @@ def h32(x: int, y: int, z: int) -> int:
     n ^= n >> 12
     return n & 0xffffffff
 
+@lru_cache(maxsize=None)
+def fork_positions(route: int) -> tuple[int, ...]:
+    """Deterministic, irregular fork locations shared with the NES runtime."""
+    state = (0x9E3779B9 ^ (route * 0x85EBCA6B)) & 0xFFFFFFFF
+    position = 24
+    forks = []
+    while position < FRAMES - 18:
+        state = (state * 1664525 + 1013904223) & 0xFFFFFFFF
+        position += 26 + (state % 112)
+        if position < FRAMES - 18:
+            forks.append(position)
+    return tuple(forks)
+
+def fork_span(route: int, position: int) -> int:
+    return 8 + ((h32(route, position, 0xB12A) >> 8) % 22)
+
 def render(route: int, frame: int, backwards: bool) -> bytes:
     # Reverse streams are stored in travel order: far end back to entrance.
     pos = FRAMES - 1 - frame if backwards else frame
     t = pos / (FRAMES - 1)
     seed = route * 97 + 13
     out = bytearray(VIEW_BYTES)
-    bend = 0.18 * math.sin(t * 9.0 + route * 1.7) + 0.07 * math.sin(t * 23 + route)
-    bend2 = 0.10 * math.sin(t * 6.5 + route * 2.1)
+    # Several incommensurate bends make the passage snake, kink, and roll
+    # instead of following a repeated smooth sine-wave tube.
+    bend = (0.27 * math.sin(t * 18.0 + route * 1.7) +
+            0.13 * math.sin(t * 47.0 + route * 2.9) +
+            0.07 * math.sin(t * 91.0 + route * 0.7))
+    bend2 = (0.14 * math.sin(t * 12.5 + route * 2.1) +
+             0.09 * math.sin(t * 31.0 + route * 1.3))
+    roll = 0.18 * math.sin(t * 14.0 + route * 2.6) + 0.07 * math.sin(t * 39.0 + route)
     torch_x = 0.08 * math.sin(pos * 0.035 + route)
     torch_y = 0.05 * math.sin(pos * 0.027 + route * 2)
+    forks = fork_positions(route)
+    active_fork = next((fp for fp in forks if fp <= pos < fp + fork_span(route, fp)), None)
+    fork_side = -1 if active_fork is not None and (h32(route, active_fork, 0x51DE) & 1) == 0 else 1
     for y in range(H):
         sy = (14.5 - y) / 13.0
         for x in range(W):
             sx = (x - 15.5) / 15.0
             if backwards:
                 sx = -sx
-            xx = sx - bend - 0.11 * sy
-            yy = sy - bend2
-            radial = math.sqrt((xx * 0.91) ** 2 + (yy * 0.78) ** 2)
+            xx = sx - bend - (0.11 + roll * 0.30) * sy
+            yy = sy - bend2 + roll * sx * 0.24
+            radial = math.sqrt((xx * (0.91 + 0.08 * math.sin(t * 8.0 + route)) ) ** 2 +
+                               (yy * 0.78) ** 2)
             angle = math.atan2(yy, xx)
             ridge = (0.045 * math.sin(angle * 7 + pos * .011 + seed) +
                      0.025 * math.sin(angle * 13 - pos * .017) +
                      0.018 * math.sin(angle * 3 + pos * .043 + route))
-            wall_r = 0.72 + ridge
+            wall_r = (0.70 + 0.045 * math.sin(t * 21.0 + route * 1.2) +
+                       0.025 * math.sin(t * 57.0 + route * 2.4) + ridge)
             if radial < wall_r:
                 depth = min(15.0, 1.8 / max(0.045, wall_r - radial))
                 grain = h32(x, y, seed)
@@ -78,10 +106,15 @@ def render(route: int, frame: int, backwards: bool) -> bytes:
                 falloff = max(0.0, 1.0 - depth / 13.0)
                 shade = int(.12 + beam * falloff * 3.05 + ((grain >> 5) & 3) * .13)
             shade = max(0, min(3, shade))
-            # The two branch frames have dark side passages cut into the wall.
-            if pos in (400, 800) and 8 <= y <= 19 and (x < 6 or x > 25):
-                material = 0
-                shade = 0
+            # Irregular side passages are cut into the rock for a short,
+            # independently seeded span. Their side and duration vary per fork.
+            if active_fork is not None and 7 <= y <= 21:
+                if fork_side < 0 and x < 9:
+                    material = 0
+                    shade = 0
+                elif fork_side > 0 and x > 22:
+                    material = 0
+                    shade = 0
             variant = (h32(x, y, seed + material) >> 8) % 14
             out[y * W + x] = material * 56 + shade * 14 + variant
     # Tiny torch sparkle/bubble detail is baked into the frame.
@@ -113,12 +146,14 @@ def encode_patch(previous: bytes | None, current: bytes) -> bytes:
                 while (i + gap < len(current) and
                        current[i + gap] == previous[i + gap] and gap < 3):
                     gap += 1
-                if gap == 3 or i + gap >= len(current):
+                if gap == 3 or i + gap >= len(current) or i - start + gap > 255:
                     break
                 i += gap
             else:
                 i += 1
         chunk = current[start:i]
+        if not chunk or len(chunk) > 255:
+            raise ValueError("delta patch run is outside the 1..255 byte range")
         out.extend(struct.pack("<HB", start, len(chunk)))
         out.extend(chunk)
     return bytes(out)
