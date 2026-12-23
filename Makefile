@@ -1,20 +1,17 @@
-CC65 ?= cc65
 CL65 ?= cl65
 PYTHON ?= python3
-
 TARGET = deep-passage.nes
-SOURCES = src/main.c
-CHR = assets/cave.chr
+CHR_HEADER = src/cave_chr.h
 
 .PHONY: all clean
 all: $(TARGET)
 
-$(CHR): tools/gen_chr.py
-	$(PYTHON) tools/gen_chr.py $(CHR)
+$(CHR_HEADER): tools/gen_chr.py
+	$(PYTHON) tools/gen_chr.py $(CHR_HEADER)
 
-$(TARGET): $(SOURCES) $(CHR)
-	$(CL65) -t nes -Oirs -o $@ $(SOURCES) --add-source
+$(TARGET): src/main.c $(CHR_HEADER)
+	$(CL65) -t nes -Oirs -o $@ src/main.c
 	@echo "Built $(TARGET)"
 
 clean:
-	rm -f $(TARGET) $(CHR) *.o
+	rm -f $(TARGET) $(CHR_HEADER) *.o
