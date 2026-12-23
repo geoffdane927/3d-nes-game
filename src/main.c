@@ -191,6 +191,17 @@ static void reset_game(void) {
   branch_mask = 0;
   load_stream_frame(route, facing_back, 0);
 }
+static void next_route(void) {
+  route = (uint8_t)((route + 1) % ROUTES);
+  choice = route;
+  route_frame = 0;
+  stream_frame = 0;
+  facing_back = 0;
+  branch_mask = 0;
+  moving = 1;
+  junction = 0;
+  load_stream_frame(route, 0, 0);
+}
 static void update(void) {
   uint8_t pressed = (uint8_t)(pad & (uint8_t)~old_pad);
   if (pressed & START) {
@@ -214,6 +225,7 @@ static void update(void) {
     if ((!facing_back && route_frame >= FRAMES - 1) ||
         (facing_back && route_frame == 0)) {
       moving = 0;
+      if (pressed & A) next_route();
     } else {
       if (facing_back) --route_frame;
       else ++route_frame;
@@ -230,14 +242,7 @@ static void update(void) {
       }
     }
   } else if (pressed & A) {
-    route = (uint8_t)((route + 1) % ROUTES);
-    choice = route;
-    route_frame = 0;
-    stream_frame = 0;
-    facing_back = 0;
-    branch_mask = 0;
-    moving = 1;
-    load_stream_frame(route, 0, 0);
+    next_route();
   }
 }
 void main(void) {
