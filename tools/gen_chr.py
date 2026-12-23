@@ -45,9 +45,9 @@ data.extend(data)
 path = Path(sys.argv[1] if len(sys.argv) > 1 else "src/cave_chr.h")
 path.parent.mkdir(parents=True, exist_ok=True)
 with path.open("w", encoding="ascii") as f:
-    f.write("#ifndef CAVE_CHR_H\\n#define CAVE_CHR_H\\n")
-    f.write("static const unsigned char cave_chr[8192] = {\\n")
+    f.write("#ifndef CAVE_CHR_H\n#define CAVE_CHR_H\n")
+    f.write("static const unsigned char cave_chr[8192] = {\n")
     for i in range(0, len(data), 16):
-        f.write("  " + ",".join(str(v) for v in data[i:i+16]) + ",\\n")
-    f.write("};\\n#endif\\n")
+        f.write("  " + ",".join(str(v) for v in data[i:i+16]) + ",\n")
+    f.write("};\n#endif\n")
 print(f"wrote {path} ({len(data)} bytes)")
