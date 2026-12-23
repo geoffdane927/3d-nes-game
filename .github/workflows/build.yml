@@ -31,24 +31,35 @@ jobs:
       - name: Validate Python sources
         run: python -m compileall -q tools
 
-      - name: Build ROM
+      - name: Build ROM and validate every prerendered frame
         run: make clean && make
 
-      - name: Verify ROM output
+      - name: Verify NES 2.0 header and embedded archive
         run: |
-          test -s deep-passage.nes
           python - <<'PY'
           from pathlib import Path
+          import sys
+          sys.path.insert(0, "tools")
+          from pack_uxrom import validate_archive
+
           rom = Path("deep-passage.nes").read_bytes()
-          assert rom[:4] == b"NES\x1a", "missing iNES signature"
-          assert rom[5] == 0, "expected CHR RAM"
+          archive = Path("assets/cave_views.bin").read_bytes()
+          assert rom[:4] == b"NES\\x1a", "missing NES signature"
+          assert rom[7] & 0x0C == 0x08, "expected NES 2.0 header"
           mapper = (rom[6] >> 4) | (rom[7] & 0xF0)
+          submapper = rom[8] >> 4
           assert mapper == 2, f"expected mapper 2, got {mapper}"
+          assert submapper == 1, f"expected no-bus-conflict UxROM, got submapper {submapper}"
+          assert rom[5] == 0, "expected CHR RAM"
           expected = 16 + rom[4] * 16384
           assert len(rom) == expected, f"header says {expected} bytes, got {len(rom)}"
-          print(f"Verified mapper-2 ROM: {rom[4]} PRG banks, {len(rom):,} bytes")
+          assert rom[16:16 + len(archive)] == archive, "archive missing or corrupted in ROM"
+          routes, frames, view_bytes, decoded = validate_archive(archive)
+          assert decoded == 24000, f"expected 24,000 views, got {decoded}"
+          print(f"Verified {decoded:,} complete views ({routes} routes, {frames} frames, two directions).")
+          print(f"Archive: {len(archive):,} bytes; ROM: {len(rom):,} bytes; PRG banks: {rom[4]}.")
           PY
-          ls -lh deep-passage.nes
+          ls -lh deep-passage.nes assets/cave_views.bin
 
       - name: Upload emulator ROM
         uses: actions/upload-artifact@v4
