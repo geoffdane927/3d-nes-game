@@ -37,6 +37,8 @@ def render(route: int, frame: int, backwards: bool) -> bytes:
         sy = (14.5 - y) / 13.0
         for x in range(W):
             sx = (x - 15.5) / 15.0
+            if backwards:
+                sx = -sx
             xx = sx - bend - 0.11 * sy
             yy = sy - bend2
             radial = math.sqrt((xx * 0.91) ** 2 + (yy * 0.78) ** 2)
