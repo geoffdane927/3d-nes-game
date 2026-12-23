@@ -10,11 +10,10 @@ VIEW_MANIFEST = assets/cave_views.json
 .PHONY: all clean prerender
 all: $(TARGET)
 
-# The generator writes both the binary archive and its human-readable manifest.
-prerender:
-	$(PYTHON) tools/prerender_cave.py --routes 10 --frames 1200 --out $(VIEW_DATA) --manifest $(VIEW_MANIFEST)
+prerender: $(VIEW_DATA)
 
-$(VIEW_DATA): prerender
+$(VIEW_DATA): tools/prerender_cave.py
+	$(PYTHON) tools/prerender_cave.py --routes 10 --frames 1200 --out $(VIEW_DATA) --manifest $(VIEW_MANIFEST)
 
 $(CHR_HEADER): tools/gen_chr.py
 	$(PYTHON) tools/gen_chr.py $(CHR_HEADER)
