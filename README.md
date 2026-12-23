@@ -72,3 +72,5 @@ The game reads DPV2 records directly from the mapper-2 bank window, applies each
 The offline generator and archive decoder have been exercised: sampled keyframes and delta frames from both directions decode back to the exact generated tile maps. The complete archive benchmark produced 24,000 views in about 57 seconds.
 
 **The GitHub Actions workflow compiles the ROM and validates its iNES header and output size. Emulator playback still needs a manual test.** The custom UxROM linker layout, startup code, and mapper-2 bank switching still need a real make build and emulator test. The visual is a carefully textured NES tile-rendered cave, not a full-colour photograph or a polygon renderer.
+
+<!-- CI verification branch -->
