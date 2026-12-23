@@ -5,6 +5,7 @@
 #define PPU_MASK   (*(volatile uint8_t*)0x2001)
 #define PPU_STATUS (*(volatile uint8_t*)0x2002)
 #define PPU_ADDR   (*(volatile uint8_t*)0x2006)
+#define PPU_SCROLL (*(volatile uint8_t*)0x2005)
 #define PPU_DATA   (*(volatile uint8_t*)0x2007)
 #define JOY1       (*(volatile uint8_t*)0x4016)
 #define PRG_BANK   (*(volatile uint8_t*)0x8000)
@@ -185,6 +186,10 @@ static void upload_view(void) {
   }
   addr(0x3f00);
   for (i = 0; i < 32; ++i) PPU_DATA = palette[i];
+  /* PPU_SCROLL shares the address latch. Explicitly pin the camera at the
+     top-left of $2000 instead of relying on power-on scroll register state. */
+  PPU_SCROLL = 0;
+  PPU_SCROLL = 0;
   PPU_MASK = 0x0a;
 }
 static void refresh(void) {
@@ -251,9 +256,16 @@ static void update(void) {
   }
 }
 void main(void) {
-  PPU_CTRL = 0;
-  PPU_MASK = 0;
+  /* Establish deterministic PPU and mapper state before touching VRAM.
+     The PPU's scroll registers are not guaranteed to power up as zero. */
+  PPU_CTRL = 0x00;       /* $2000 nametable, $0000 background pattern table */
+  PPU_MASK = 0x00;       /* keep rendering disabled during initialization */
+  (void)PPU_STATUS;      /* reset the shared $2005/$2006 write toggle */
   vblank(); vblank();
+  PPU_SCROLL = 0;
+  PPU_SCROLL = 0;
+  PRG_BANK = 0;          /* archive begins in switchable UxROM bank zero */
+  archive_bank = 0;
   upload_chr();
   /* The first keyframe fills the complete tilemap. */
   reset_game();
