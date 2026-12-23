@@ -37,7 +37,17 @@ jobs:
       - name: Verify ROM output
         run: |
           test -s deep-passage.nes
-          file deep-passage.nes
+          python - <<'PY'
+          from pathlib import Path
+          rom = Path("deep-passage.nes").read_bytes()
+          assert rom[:4] == b"NES\\x1a", "missing iNES signature"
+          assert rom[5] == 0, "expected CHR RAM"
+          mapper = (rom[6] >> 4) | (rom[7] & 0xF0)
+          assert mapper == 2, f"expected mapper 2, got {mapper}"
+          expected = 16 + rom[4] * 16384
+          assert len(rom) == expected, f"header says {expected} bytes, got {len(rom)}"
+          print(f"Verified mapper-2 ROM: {rom[4]} PRG banks, {len(rom):,} bytes")
+          PY
           ls -lh deep-passage.nes
 
       - name: Upload emulator ROM
