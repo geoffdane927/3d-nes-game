@@ -59,6 +59,7 @@ def render(route: int, frame: int, backwards: bool) -> bytes:
     forks = fork_positions(route)
     active_fork = next((fp for fp in forks if fp <= pos < fp + fork_span(route, fp)), None)
     fork_side = -1 if active_fork is not None and (h32(route, active_fork, 0x51DE) & 1) == 0 else 1
+    cross_scale = 0.91 + 0.08 * math.sin(t * 8.0 + route)
     for y in range(H):
         sy = (14.5 - y) / 13.0
         for x in range(W):
@@ -67,8 +68,7 @@ def render(route: int, frame: int, backwards: bool) -> bytes:
                 sx = -sx
             xx = sx - bend - (0.11 + roll * 0.30) * sy
             yy = sy - bend2 + roll * sx * 0.24
-            radial = math.sqrt((xx * (0.91 + 0.08 * math.sin(t * 8.0 + route)) ) ** 2 +
-                               (yy * 0.78) ** 2)
+            radial = math.sqrt((xx * cross_scale) ** 2 + (yy * 0.78) ** 2)
             angle = math.atan2(yy, xx)
             ridge = (0.045 * math.sin(angle * 7 + pos * .011 + seed) +
                      0.025 * math.sin(angle * 13 - pos * .017) +
