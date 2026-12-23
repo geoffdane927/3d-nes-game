@@ -15,7 +15,7 @@ Completing all ten routes takes 20 minutes of movement time. Branch stops pause 
 
 ## BX3D-style image pipeline
 
-The offline prerenderer creates the full set of views before the game starts. Each view is a 32x30 NES tile map. The cave model varies its tunnel curvature, irregular rock wall, strata, calcite seams, gravel, deep-water/silt region, and diver torch falloff.
+The offline prerenderer creates the full set of views before the game starts. Each view is a 32x30 NES tile map. The cave model uses layered, irregular tunnel bends and rolling cross-sections, strata, calcite seams, gravel, deep-water/silt, and diver torch falloff. Each route has a seeded sequence of roughly a dozen side forks; spacing varies from very close together to widely separated, and each side passage remains visible for a short randomized span.
 
 The CHR generator creates a 4 KiB CHR-RAM tile set:
 
@@ -63,7 +63,7 @@ The generator uses only the Python standard library. In a benchmark run, it gene
 - **B:** turn around 180 degrees and continue in the opposite direction
 - **Start:** restart at route 1
 
-Branches appear at approximately 40 and 80 seconds into a route. The route pauses until A is pressed.
+Many branches appear at irregular intervals throughout each route. Some forks are close together and some side passages are only briefly visible. At a fork, use left/right to choose a route and A to continue; leaving the current route selected continues straight.
 
 ## Runtime details and verification status
 
@@ -71,4 +71,4 @@ The game reads DPV2 records directly from the mapper-2 bank window, applies each
 
 The offline generator and archive decoder have been exercised: sampled keyframes and delta frames from both directions decode back to the exact generated tile maps. The complete archive benchmark produced 24,000 views in about 57 seconds.
 
-**The cc65 ROM build and emulator playback have not yet been verified in this environment.** The custom UxROM linker layout, startup code, and mapper-2 bank switching still need a real make build and emulator test. The visual is a carefully textured NES tile-rendered cave, not a full-colour photograph or a polygon renderer.
+**The GitHub Actions workflow compiles the ROM and validates its iNES header and output size. Emulator playback still needs a manual test.** The custom UxROM linker layout, startup code, and mapper-2 bank switching still need a real make build and emulator test. The visual is a carefully textured NES tile-rendered cave, not a full-colour photograph or a polygon renderer.
