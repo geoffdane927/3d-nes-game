@@ -1,36 +1,74 @@
 # Deep Passage
 
-A first-person NES cave-diving game prototype.
+A first-person cave-diving game for NES emulators. The renderer is inspired by the pre-rendered-tile approach used by BX3D: cave views are generated offline, then the NES streams tile IDs and uses a shared dithered CHR tile library to display them.
 
-## Pre-rendered cave system
+## Game length and frame rate
 
-`tools/prerender_cave.py` is an offline 3D cave renderer. It ray-marches a procedurally generated limestone cave and creates **two separate views per cave place**: looking forward and looking backward. The camera position, tunnel curvature, pockets, rock ribs, mineral seams, silt, and torch falloff are baked into the view data before the game runs.
+- **10 separate routes**
+- **2 minutes per route** at the target 10 gameplay updates per second
+- **1,200 frames per route**
+- **Two directional image streams per route** (forward and backward)
+- **24,000 prerendered views total**
+- **10 FPS:** one new prerendered view is decoded and uploaded every six NTSC vblanks
 
-The output is a compact RLE stream of 32x30 NES tile-map views. The default build generates 64 places (128 views). The intended route duration is 10 minutes: 64 places at approximately 9.375 seconds per place, with gameplay logic targeting 10 updates per second. Adjust the number of places with `CAVE_PLACES`.
+Completing all ten routes takes 20 minutes of movement time. Branch stops pause the route until the player chooses a route.
 
-Run the offline renderer separately:
+## BX3D-style image pipeline
 
-```sh
-python tools/prerender_cave.py --places 64
-```
+The offline prerenderer creates the full set of views before the game starts. Each view is a 32x30 NES tile map. The cave model varies its tunnel curvature, irregular rock wall, strata, calcite seams, gravel, deep-water/silt region, and diver torch falloff.
 
-Or generate the assets as part of the build:
+The CHR generator creates a 4 KiB CHR-RAM tile set:
 
-```sh
+- 4 material families: deep water/silt, limestone, calcite, and gravel
+- 4 dithered brightness levels per material
+- 14 texture variants per material/shade combination
+- 32 reserved HUD tiles
+
+The 224 material tiles use ordered dithering inside their 8x8 2bpp patterns. Attribute bytes select one of four material palettes for each 2x2-tile quadrant. The game does not ray-cast or draw cave geometry at runtime.
+
+The view archive uses delta patches between adjacent frames and a complete keyframe every 30 frames. This keeps the 24,000-view archive small while allowing a quick seek when the diver turns around.
+
+## Emulator cartridge layout
+
+The build packs the archive into switchable 16 KiB PRG banks and places the game code in the fixed final bank. It uses **mapper 2 (UxROM)** and CHR RAM. The generated image is intended for an NES emulator; this large banked cartridge is not intended as a standard small NROM cartridge or as a verified physical-cartridge build.
+
+The archive is around 1.7 MiB in the current generator benchmark, so the finished ROM is larger than a normal NROM game but remains within the mapper-2 bank limit.
+
+## Build
+
+Requirements:
+
+- Python 3.8 or newer
+- cc65 / cl65
+- GNU Make
+
+Run:
+
+~~~sh
 make
-```
+~~~
 
-The generator uses only the Python standard library and is designed to complete in seconds, not minutes. Its manifest records the exact compressed sizes and render duration.
+The build:
+1. Generates all 24,000 paired directional views and the DPV2 archive.
+2. Generates the 256-tile, 4 KiB CHR tile library.
+3. Compiles the fixed-bank game code using cfg/nes_uxrom.cfg.
+4. Packs the archive into the switchable UxROM banks to create deep-passage.nes.
+
+The generator uses only the Python standard library. In a benchmark run, it generated the complete archive in about 57 seconds, comfortably below the ten-minute limit. Actual time and archive size vary by computer.
 
 ## Controls
 
-- D-pad left/right: choose a branch while stopped at a junction
-- A: enter the selected branch
-- B: turn around 180 degrees
-- Start: restart
+- **D-pad left/right:** at a branch, choose one of the ten routes
+- **A:** enter the selected route; at the end of a route, start the next route
+- **B:** turn around 180 degrees and continue in the opposite direction
+- **Start:** restart at route 1
 
-## Hardware reality and current integration status
+Branches appear at approximately 40 and 80 seconds into a route. The route pauses until A is pressed.
 
-The prerenderer is an offline asset-generation stage, not a runtime polygon renderer. The NES displays the baked views as tile graphics. The current game source is still an early prototype and does **not yet stream the generated DPV1 view archive into the PPU**. That requires a banked-ROM mapper layout and a runtime RLE decoder; the current `-t nes` build is the small default cartridge target and cannot simply hold the full view archive. The next integration step is the mapper/bank-switching implementation.
+## Runtime details and verification status
 
-The generated views are 32x30 tile maps, not full-colour photographs. The NES is limited to 2bpp tile graphics and its palette/attribute rules. No emulator or hardware verification is claimed yet.
+The game reads DPV2 records directly from the mapper-2 bank window, applies each delta patch to a 960-byte tile map, builds the NES attribute table, and uploads the view. Direction changes seek to the nearest 30-frame keyframe and decode forward to the requested position.
+
+The offline generator and archive decoder have been exercised: sampled keyframes and delta frames from both directions decode back to the exact generated tile maps. The complete archive benchmark produced 24,000 views in about 57 seconds.
+
+**The cc65 ROM build and emulator playback have not yet been verified in this environment.** The custom UxROM linker layout, startup code, and mapper-2 bank switching still need a real make build and emulator test. The visual is a carefully textured NES tile-rendered cave, not a full-colour photograph or a polygon renderer.
