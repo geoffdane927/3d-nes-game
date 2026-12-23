@@ -1,169 +1,197 @@
 #include <stdint.h>
+#include "cave_chr.h"
 
-#define PPU_CTRL   (*(volatile uint8_t*)0x2000)
-#define PPU_MASK   (*(volatile uint8_t*)0x2001)
+#define PPU_CTRL (*(volatile uint8_t*)0x2000)
+#define PPU_MASK (*(volatile uint8_t*)0x2001)
 #define PPU_STATUS (*(volatile uint8_t*)0x2002)
-#define PPU_ADDR   (*(volatile uint8_t*)0x2006)
-#define PPU_DATA   (*(volatile uint8_t*)0x2007)
-#define JOY1       (*(volatile uint8_t*)0x4016)
-#define JOY2       (*(volatile uint8_t*)0x4017)
+#define PPU_ADDR (*(volatile uint8_t*)0x2006)
+#define PPU_DATA (*(volatile uint8_t*)0x2007)
+#define JOY1 (*(volatile uint8_t*)0x4016)
 
-#define BTN_A      0x01
-#define BTN_B      0x02
-#define BTN_START  0x08
-#define BTN_UP     0x10
-#define BTN_DOWN   0x20
-#define BTN_LEFT   0x40
-#define BTN_RIGHT  0x80
-
+#define A 0x01
+#define B 0x02
+#define START 0x08
+#define UP 0x10
+#define DOWN 0x20
+#define LEFT 0x40
+#define RIGHT 0x80
 #define NT 0x2000
-#define WIDTH 32
-#define HEIGHT 30
-#define VIEW_TOP 3
-#define VIEW_BOTTOM 25
+#define W 32
+#define H 30
+#define FPS_DIV 6
 
-static uint8_t frame[WIDTH * HEIGHT];
-static uint8_t last_pad;
-static uint8_t pad;
-static uint8_t junction;
-static uint8_t choice;
-static uint8_t facing_back;
-static uint8_t depth;
-static uint8_t tick;
-static uint8_t oxygen = 99;
-static uint8_t visited[16];
-static uint8_t node = 0;
+static uint8_t screen[W * H];
+static uint8_t pad, old_pad, frame_tick, anim, oxygen = 99;
+static uint8_t junction, choice, facing_back, moving = 1;
+static uint8_t travel, node, branch_count;
+static uint8_t path[32], path_side[32], path_len;
+static uint8_t turn_anim;
 
 static const uint8_t palette[32] = {
-  0x0f,0x0c,0x1c,0x2c, 0x0f,0x00,0x10,0x20,
-  0x0f,0x02,0x12,0x22, 0x0f,0x06,0x16,0x26,
-  0x0f,0x0c,0x1c,0x2c, 0x0f,0x00,0x10,0x20,
-  0x0f,0x02,0x12,0x22, 0x0f,0x06,0x16,0x26
+  0x0f,0x00,0x10,0x20, 0x0f,0x06,0x16,0x26,
+  0x0f,0x0c,0x1c,0x2c, 0x0f,0x02,0x12,0x22,
+  0x0f,0x00,0x10,0x20, 0x0f,0x06,0x16,0x26,
+  0x0f,0x0c,0x1c,0x2c
 };
 
-static void ppu_addr(uint16_t a) { PPU_ADDR = (uint8_t)(a >> 8); PPU_ADDR = (uint8_t)a; }
-static void wait_vblank(void) { while (!(PPU_STATUS & 0x80)) {} }
-static void ppu_off(void) { PPU_MASK = 0; }
-static void ppu_on(void) { PPU_CTRL = 0x90; PPU_MASK = 0x1e; }
-
+static void addr(uint16_t a) { PPU_ADDR=(uint8_t)(a>>8); PPU_ADDR=(uint8_t)a; }
+static void vblank(void) { while (!(PPU_STATUS & 0x80)) {} }
 static uint8_t read_pad(void) {
-  uint8_t i, v = 0;
-  JOY1 = 1; JOY1 = 0;
-  for (i = 0; i < 8; ++i) { v >>= 1; if (JOY1 & 1) v |= 0x80; }
+  uint8_t i, v=0;
+  JOY1=1; JOY1=0;
+  for(i=0;i<8;i++){ v >>= 1; if(JOY1&1) v |= 0x80; }
   return v;
 }
-
-static void put_text(uint8_t x, uint8_t y, const char *s) {
-  uint16_t a = (uint16_t)(NT + (uint16_t)y * 32 + x);
-  ppu_addr(a);
-  while (*s) PPU_DATA = (uint8_t)(*s++ - 32);
-}
-
-static void upload_screen(void) {
+static void upload_chr(void) {
   uint16_t i;
-  ppu_off();
-  ppu_addr(NT);
-  for (i = 0; i < WIDTH * HEIGHT; ++i) PPU_DATA = frame[i];
-  ppu_addr(0x23c0);
-  for (i = 0; i < 64; ++i) PPU_DATA = 0;
-  ppu_addr(0x3f00);
-  for (i = 0; i < 32; ++i) PPU_DATA = palette[i];
-  ppu_on();
+  addr(0x0000);
+  for(i=0;i<8192;i++) PPU_DATA = cave_chr[i];
+}
+static void upload(void) {
+  uint16_t i;
+  PPU_MASK=0;
+  addr(NT);
+  for(i=0;i<960;i++) PPU_DATA=screen[i];
+  addr(0x23c0);
+  /* Each attribute byte assigns four 2x2-tile quadrants. */
+  for(i=0;i<64;i++) {
+    uint8_t row=(uint8_t)(i>>3);
+    PPU_DATA = row<3 ? 0x55 : (row<6 ? 0xaa : 0xff);
+  }
+  addr(0x3f00);
+  for(i=0;i<32;i++) PPU_DATA=palette[i];
+  PPU_MASK=0x1e;
+}
+static uint8_t hash8(uint8_t x,uint8_t y,uint8_t z) {
+  uint8_t v=(uint8_t)(x*37u+y*19u+z*53u);
+  v ^= (uint8_t)(v>>3);
+  v = (uint8_t)(v*29u);
+  return (uint8_t)(v^(v>>5));
 }
 
-static void text_to_frame(uint8_t x, uint8_t y, const char *s) {
-  while (*s && x < 32) frame[(uint16_t)y * 32 + x++] = (uint8_t)(*s++ - 32);
-}
-
-/* A perspective tunnel: the projected passage widens toward the diver.
-   Tile variation and irregular edges give the limestone walls depth. */
-static void draw_cave(void) {
-  uint8_t x, y;
-  for (y = 0; y < HEIGHT; ++y) {
-    for (x = 0; x < WIDTH; ++x) {
-      uint8_t t = 0;
-      if (y < VIEW_TOP || y > 27) t = 0;
-      else {
-        uint8_t d = (uint8_t)(y - VIEW_TOP);
-        uint8_t half = (uint8_t)(3 + d * 1);
-        uint8_t left = (uint8_t)(16 - half + ((y + node * 3) % 4 == 0));
-        uint8_t right = (uint8_t)(16 + half - ((y + node) % 5 == 0));
-        if (x < left) t = ((x + y + node) & 3) ? 1 : 2;       /* rock wall */
-        else if (x > right) t = ((x * 3 + y + node) & 3) ? 1 : 3;
-        else if (y < 12) t = ((x + y) & 3) ? 4 : 5;           /* ceiling */
-        else if (y < 18) t = ((x + y + depth) & 3) ? 6 : 7;   /* water haze */
-        else t = ((x + y + depth) & 3) ? 8 : 9;               /* sandy floor */
-        if (y > 20 && (x == left || x == right)) t = 10;      /* wet edge */
-        if (((x * 13 + y * 7 + node * 11) & 63) == 0 && t < 4) t = 11;
+/* Projection is built row-by-row. The passage narrows toward the horizon;
+   the walls bend slightly, while a light cone reveals mineral detail. */
+static void render_cave(void) {
+  uint8_t x,y;
+  uint8_t phase=(uint8_t)(anim + (facing_back ? 9 : 0));
+  for(y=0;y<H;y++) {
+    for(x=0;x<W;x++) {
+      uint8_t tile=0, depth=(uint8_t)(29-y);
+      int8_t bend=(int8_t)((travel>>2)&7)-3;
+      int8_t curve=(int8_t)((y*3+node*5+phase)&7)-3;
+      int8_t center=(int8_t)(16+bend+curve/2);
+      uint8_t half=(uint8_t)(3+(y*13)/30);
+      int8_t left=(int8_t)(center-half);
+      int8_t right=(int8_t)(center+half);
+      uint8_t n=hash8(x,y,(uint8_t)(node+phase));
+      uint8_t beam=(uint8_t)(x>=(uint8_t)(center-3) && x<=(uint8_t)(center+3));
+      if(y<2) {
+        tile=(uint8_t)(32+(n&7));             /* dark water above */
+      } else if((int8_t)x<left) {
+        uint8_t band=(uint8_t)((left-(int8_t)x)>>2);
+        tile=(uint8_t)(48+((n+band+depth/3)&31)); /* limestone */
+      } else if((int8_t)x>right) {
+        uint8_t band=(uint8_t)(((int8_t)x-right)>>2);
+        tile=(uint8_t)(48+((n+band+depth/3+11)&31));
+      } else if(y<9) {
+        tile=(uint8_t)(80+((n+depth/2)&15));  /* roof */
+      } else if(y<20) {
+        tile=(uint8_t)(96+((n+phase+(beam?0:8))&15)); /* suspended silt */
+      } else {
+        tile=(uint8_t)(112+((n+depth/2)&15)); /* gravel floor */
       }
-      frame[(uint16_t)y * 32 + x] = t;
+      /* Rock silhouettes and hanging formations break the smooth outline. */
+      if(y>5 && y<16 && (x==left || x==right) && (n&3)==0) tile=144+(n&7);
+      if(y>3 && y<11 && (n&31)==0 && (x>10 && x<22)) tile=152+(n&3);
+      /* The diver's torch is a soft widening cone, not a flat overlay. */
+      if(beam && y>8 && y<25 && (n&3)!=0) tile=(uint8_t)(160+((n+phase)&15));
+      screen[(uint16_t)y*W+x]=tile;
     }
   }
-  /* A small diver silhouette remains fixed in the foreground. */
-  frame[22 * 32 + 15] = 12; frame[22 * 32 + 16] = 13;
-  frame[23 * 32 + 14] = 14; frame[23 * 32 + 15] = 15; frame[23 * 32 + 16] = 16; frame[23 * 32 + 17] = 14;
-  text_to_frame(1, 1, "DEEP PASSAGE");
-  text_to_frame(23, 1, "O2");
-  frame[1 * 32 + 26] = (uint8_t)(oxygen / 10 + 16);
-  frame[1 * 32 + 27] = (uint8_t)(oxygen % 10 + 16);
+  /* Diver silhouette, oxygen gauge, and tiny bubble trail. */
+  screen[23*W+14]=180; screen[23*W+15]=181; screen[23*W+16]=182; screen[23*W+17]=180;
+  screen[24*W+15]=183; screen[24*W+16]=184;
+  screen[4*W+2]=(uint8_t)(192+(oxygen/10));
+  screen[4*W+3]=(uint8_t)(192+(oxygen%10));
+  screen[5*W+2]=200; screen[6*W+3]=201;
 }
-
-static void draw_junction(void) {
-  draw_cave();
-  /* Branch mouths are dark openings in the vanishing wall. */
-  frame[10 * 32 + 7] = 17; frame[11 * 32 + 6] = 17; frame[12 * 32 + 7] = 17;
-  frame[10 * 32 + 24] = 17; frame[11 * 32 + 25] = 17; frame[12 * 32 + 24] = 17;
-  text_to_frame(5, 26, "CHOOSE A PASSAGE");
-  text_to_frame(4, 28, choice ? " LEFT <   RIGHT >" : "< LEFT   RIGHT >");
-  text_to_frame(4, 29, "A:ENTER  B:TURN BACK");
+static void render_branch(void) {
+  uint8_t x,y;
+  render_cave();
+  /* Two diverging dark mouths cut into the rock ahead. */
+  for(y=8;y<18;y++) {
+    uint8_t spread=(uint8_t)(y-8);
+    for(x=0;x<7+spread/2;x++) screen[(uint16_t)y*W+x]=208+(uint8_t)((x+y)&3);
+    for(x=(uint8_t)(25-spread/2);x<32;x++) screen[(uint16_t)y*W+x]=208+(uint8_t)((x+y)&3);
+  }
+  screen[26*W+choice*16+7]=220;
+  screen[27*W+choice*16+7]=221;
 }
-
-static void draw_turnaround(void) {
-  uint8_t x, y;
-  draw_cave();
-  /* Reversed perspective cue: a receding pool of light behind the diver. */
-  for (y = 5; y < 17; ++y) for (x = 11; x < 21; ++x)
-    if (((x + y + tick) & 3) == 0) frame[(uint16_t)y * 32 + x] = 6;
-  text_to_frame(8, 26, facing_back ? "FACING BACK" : "FACING ON");
-}
-
-static void new_junction(void) { junction = 1; choice = 0; depth = 0; }
-
-static void update_game(void) {
-  uint8_t pressed = (uint8_t)(pad & (uint8_t)~last_pad);
-  if (pressed & BTN_START) { junction = 0; depth = 0; oxygen = 99; node = 0; facing_back = 0; }
-  if (pressed & BTN_B) { facing_back ^= 1; tick = 0; }
-  if (junction) {
-    if (pressed & BTN_LEFT) choice = 0;
-    if (pressed & BTN_RIGHT) choice = 1;
-    if (pressed & BTN_A) {
-      node = (uint8_t)((node * 3 + choice + 1) & 15);
-      visited[node] = 1; junction = 0; depth = 0;
-    }
-  } else {
-    if (++tick >= 3) {
-      tick = 0;
-      if (depth < 24) ++depth;
-      else if ((node % 3) == 1) new_junction();
-      else { depth = 0; node = (uint8_t)((node + (facing_back ? 15 : 1)) & 15); }
-      if (oxygen) --oxygen;
-    }
-    if (pressed & BTN_A) { depth = 0; }
+static void render_turn(void) {
+  render_cave();
+  /* Turn animation changes the light direction over three 10fps steps. */
+  if(turn_anim==1) {
+    screen[12*W+14]=224; screen[12*W+15]=225; screen[12*W+16]=226;
+  } else if(turn_anim==2) {
+    screen[10*W+13]=224; screen[10*W+14]=225; screen[10*W+15]=226;
   }
 }
-
+static void enter_branch(void) {
+  junction=1; moving=0; choice=0; travel=0;
+}
+static void update(void) {
+  uint8_t pressed=(uint8_t)(pad & (uint8_t)~old_pad);
+  if(pressed&START) {
+    node=0; travel=0; oxygen=99; junction=0; moving=1;
+    facing_back=0; path_len=0; turn_anim=0;
+  }
+  if(pressed&B) {
+    facing_back^=1; moving=0; turn_anim=1;
+  }
+  if(junction) {
+    if(pressed&LEFT) choice=0;
+    if(pressed&RIGHT) choice=1;
+    if(pressed&A) {
+      if(path_len<31) { path[path_len]=node; path_side[path_len]=choice; path_len++; }
+      node=(uint8_t)((node*5+choice+3)&31);
+      junction=0; moving=1; travel=0;
+    }
+  } else if(turn_anim) {
+    if(++turn_anim>2) { turn_anim=0; moving=1; }
+  } else if(moving) {
+    travel++;
+    if(travel>=24) {
+      travel=0;
+      if(!facing_back && ((node%4)==2 || (node%7)==5)) enter_branch();
+      else if(facing_back && path_len) {
+        path_len--;
+        node=path[path_len];
+      } else {
+        node=(uint8_t)(node+(facing_back?31:1));
+      }
+    }
+    if(oxygen) oxygen--;
+  }
+  anim++;
+}
 void main(void) {
-  PPU_CTRL = 0; PPU_MASK = 0;
-  wait_vblank(); wait_vblank();
-  junction = 0; depth = 0; tick = 0;
-  draw_cave(); upload_screen();
-  while (1) {
-    wait_vblank();
-    last_pad = pad; pad = read_pad();
-    update_game();
-    if (junction) draw_junction();
-    else if (facing_back) { draw_turnaround(); }
-    else draw_cave();
-    upload_screen();
+  uint8_t i;
+  PPU_CTRL=0; PPU_MASK=0;
+  vblank(); vblank();
+  upload_chr();
+  for(i=0;i<960;i++) screen[i]=0;
+  render_cave(); upload();
+  while(1) {
+    vblank();
+    old_pad=pad;
+    pad=read_pad();
+    if(++frame_tick>=FPS_DIV) {
+      frame_tick=0;
+      update();
+      if(junction) render_branch();
+      else if(turn_anim) render_turn();
+      else render_cave();
+      upload();
+    }
   }
 }
