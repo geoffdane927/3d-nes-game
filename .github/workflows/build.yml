@@ -26,10 +26,13 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.x"
+          python-version: "3.12"
+
+      - name: Validate Python sources
+        run: python -m compileall -q tools
 
       - name: Build ROM
-        run: make
+        run: make clean && make
 
       - name: Verify ROM output
         run: |
